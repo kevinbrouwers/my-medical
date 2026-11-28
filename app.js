@@ -3,10 +3,10 @@
  * My Medical: offline personal medical records.
  * All data is stored only in this browser on this device (localStorage).
  * Nothing is ever sent over the network. Backups are files the user saves (e.g. to OneDrive through the
- * phone's share menu), normally password-encrypted on the device first.
+ * phone's share menu).
  */
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.4.0';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -453,47 +453,27 @@ function pickFile(onPick) {
   input.click();
 }
 
-/* ---------- Password-protected backups ---------- */
-// The backup JSON is encrypted with AES-GCM using a key made from the user's password (PBKDF2-SHA256).
-// The password is never stored. A forgotten password means the backup cannot be opened.
+/* ---------- Older password-protected backups ---------- */
+// Version 1.3.x could lock backups with a password (AES-GCM, key from PBKDF2-SHA256). New backups are no longer
+// locked, but those files can still be loaded: importText asks for the password.
 
 const ENC_FORMAT = 'my-medical-encrypted';
-const KDF_ROUNDS = 600000;
-const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
-function bytesToB64(bytes) {
-  bytes = new Uint8Array(bytes);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 const b64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
-
-async function passwordKey(password, salt, rounds) {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, base,
-    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-}
-
-async function encryptBackup(obj, password) {
-  const salt = randomBytes(16), iv = randomBytes(12);
-  const key = await passwordKey(password, salt, KDF_ROUNDS);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
-  return JSON.stringify({ app: 'my-medical', format: ENC_FORMAT, version: 1, kdf: 'PBKDF2-SHA256', rounds: KDF_ROUNDS,
-    salt: bytesToB64(salt), iv: bytesToB64(iv), savedAt: Date.now(), data: bytesToB64(data) });
-}
 
 /** Returns the backup object, or throws (a wrong password throws an 'OperationError'). */
 async function decryptBackup(env, password) {
-  const key = await passwordKey(password, b64ToBytes(env.salt), Number(env.rounds) || KDF_ROUNDS);
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64ToBytes(env.salt), iterations: Number(env.rounds) || 600000 },
+    base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.data));
   return JSON.parse(new TextDecoder().decode(plain));
 }
 
-/** Asks for the password of an encrypted backup until it is right. Returns the backup object, or null if cancelled. */
+/** Asks for the password of a protected backup until it is right. Returns the backup object, or null if cancelled. */
 async function unlockBackup(env) {
   let error = '';
   for (;;) {
-    const pw = await askPassword({ title: 'Enter your backup password', intro: 'This backup is protected with a password.', error });
+    const pw = await askPassword({ title: 'Enter the backup password', intro: 'This backup was saved with a password.', error });
     if (pw == null) return null;
     toast('Unlocking…');
     try {
@@ -505,50 +485,44 @@ async function unlockBackup(env) {
   }
 }
 
-/** A password box. `twice` asks for it a second time (for new backups). Resolves to the password, or null if cancelled. */
-function askPassword({ title, intro = '', twice = false, error = '' }) {
+/** A password box. Resolves to the password, or null if cancelled. */
+function askPassword({ title, intro = '', error = '' }) {
   return new Promise((resolve) => {
     const back = document.createElement('div');
     back.className = 'modal-back';
     back.innerHTML = `
       <form class="modal card" autocomplete="off">
         <h2>${esc(title)}</h2>
-        ${intro ? `<p>${intro}</p>` : ''}
+        ${intro ? `<p>${esc(intro)}</p>` : ''}
         <label for="pw1">Backup password</label>
-        <input type="password" id="pw1" autocomplete="${twice ? 'new-password' : 'current-password'}">
-        ${twice ? '<label for="pw2">Type the same password again</label><input type="password" id="pw2" autocomplete="new-password">' : ''}
+        <input type="password" id="pw1" autocomplete="current-password">
         <label class="pw-show"><input type="checkbox" id="pwShow"> Show password</label>
         <p class="modal-err" id="pwErr" role="alert">${esc(error)}</p>
         <div class="actions"><button class="btn primary" type="submit">OK</button><button class="btn" type="button" id="pwCancel">Cancel</button></div>
       </form>`;
     document.body.appendChild(back);
-    const p1 = $('#pw1', back), p2 = $('#pw2', back), err = $('#pwErr', back);
+    const p1 = $('#pw1', back), err = $('#pwErr', back);
     const done = (v) => { back.remove(); resolve(v); };
-    $('#pwShow', back).onchange = (e) => [p1, p2].forEach((p) => { if (p) p.type = e.target.checked ? 'text' : 'password'; });
+    $('#pwShow', back).onchange = (e) => { p1.type = e.target.checked ? 'text' : 'password'; };
     $('#pwCancel', back).onclick = () => done(null);
     $('form', back).onsubmit = (e) => {
       e.preventDefault();
-      const v = p1.value;
-      if (!v) { err.textContent = 'Please type your password.'; p1.focus(); return; }
-      if (twice && v !== p2.value) { err.textContent = "The two passwords don't match. Please type the second one again."; p2.value = ''; p2.focus(); return; }
-      done(v);
+      if (!p1.value) { err.textContent = 'Please type your password.'; p1.focus(); return; }
+      done(p1.value);
     };
     setTimeout(() => p1.focus(), 50);
   });
 }
 
-/* ---------- Saving a protected backup ---------- */
-// Phones: the share menu opens, so the user can pick OneDrive (or Google Drive, email…).
+/* ---------- Saving a backup (to OneDrive) ---------- */
+// Phones: the share menu opens straight away, so the user can pick OneDrive (or Google Drive, email…).
 // Computers (Chrome/Edge): a "Save as" box, where the OneDrive folder can be chosen. Otherwise: Downloads.
+// The share menu / save box must open right inside the tap, so nothing slow may happen before it.
 
 const isPhone = () => browserKind() !== 'desktop';
 const hereName = () => (isPhone() ? 'this phone' : 'this computer');
 
-/**
- * Puts the backup text somewhere. Resolves to { how, why }: how is 'done', 'cancel', 'blocked' (the browser wants a
- * fresh tap first) or 'none' (not possible here); why is the browser's error name, if any.
- * The share / save box is opened before the first await, so it still counts as part of the user's tap.
- */
+/** Resolves to { how, why }: how is 'done', 'cancel' or 'none' (couldn't open); why is the browser's error name. */
 async function placeBackup(text, base) {
   try {
     if (isPhone()) {
@@ -570,55 +544,22 @@ async function placeBackup(text, base) {
     }
   } catch (e) {
     console.warn('Saving the backup failed', e);
-    if (e.name === 'AbortError') return { how: 'cancel', why: e.name };
-    if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return { how: 'blocked', why: e.name };
-    return { how: 'none', why: e.name };
+    return { how: e.name === 'AbortError' ? 'cancel' : 'none', why: e.name };
   }
   return { how: 'none' };
 }
 
-/** "Your backup is ready" box with a big button: its tap is fresh, so the browser lets the share list open. */
-function readyDialog(text, base) {
-  return new Promise((resolve) => {
-    const back = document.createElement('div');
-    back.className = 'modal-back';
-    back.innerHTML = `
-      <div class="modal card" role="dialog" aria-label="Your backup is ready">
-        <h2>Your backup is ready</h2>
-        <p>${isPhone() ? 'Tap the button below, then pick <b>OneDrive</b> from the list of apps.' : 'Tap the button below, then pick your <b>OneDrive</b> folder.'}</p>
-        <div class="actions"><button class="btn primary wide" id="rdSave" type="button">☁️ Save backup…</button></div>
-        <div class="actions"><button class="btn wide" id="rdCancel" type="button">Cancel</button></div>
-      </div>`;
-    document.body.appendChild(back);
-    const done = (r) => { back.remove(); resolve(r); };
-    $('#rdCancel', back).onclick = () => done({ how: 'cancel' });
-    $('#rdSave', back).onclick = async () => done(await placeBackup(text, base));
-  });
-}
-
-async function saveProtectedBackup() {
-  const pw = await askPassword({
-    title: 'Protect your backup',
-    intro: 'Choose a password for this backup. Use the same one each time, and write it down somewhere safe. ' +
-      "<b>If the password is forgotten, the backup can't be opened by anyone.</b>",
-    twice: true
-  });
-  if (pw == null) return;
-  toast('Locking your backup…');
-  const text = await encryptBackup(db, pw);
-  $('#toast').classList.remove('show');
-  const base = `my-medical-backup-${stamp()}-protected`;
-
-  // Locking takes a moment, so the browser may no longer count the OK tap; then ask for one more tap.
-  let r = await placeBackup(text, base);
-  if (r.how === 'blocked') r = await readyDialog(text, base);
+async function saveBackup() {
+  const text = JSON.stringify(db, null, 1);
+  const base = `my-medical-backup-${stamp()}`;
+  const r = await placeBackup(text, base);
   if (r.how === 'cancel') { toast('The backup was not saved.'); return; }
   if (r.how === 'done') {
     toast('Backup saved');
   } else {
     // The share list or save box couldn't open: save to Downloads so the backup is never lost.
     downloadFile(`${base}.json`, text, 'application/json');
-    alert(`The ${isPhone() ? 'list of apps' : 'save box'} couldn't open, so the protected backup was saved to your Downloads folder instead.\n\n` +
+    alert(`The ${isPhone() ? 'list of apps' : 'save box'} couldn't open, so the backup was saved to your Downloads folder instead.\n\n` +
       (isPhone() ? 'To put it in OneDrive: open the OneDrive app, tap +, choose Upload, and pick the backup file from Downloads.'
         : 'To put it in OneDrive, move the file from Downloads into your OneDrive folder.') +
       (r.why ? `\n\n(Details: ${r.why})` : ''));
@@ -634,11 +575,11 @@ let toastTimer = null;
 
 function toast(msg, actionLabel, action) {
   const el = $('#toast');
-  el.innerHTML = esc(msg) + (actionLabel ? ` <button type="button">${esc(actionLabel)}</button>` : '');
+  el.innerHTML = `<span>${esc(msg)}</span>` + (actionLabel ? `<button type="button">${esc(actionLabel)}</button>` : '');
   if (actionLabel) $('button', el).onclick = () => { el.classList.remove('show'); action(); };
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), actionLabel ? 12000 : 3000);
+  toastTimer = setTimeout(() => el.classList.remove('show'), actionLabel ? 30000 : 3000);
 }
 
 function setBar(title, showBack = true) {
@@ -1385,27 +1326,27 @@ async function renderSettings() {
   const n = countRecords(db);
   const here = hereName();
   const how = isPhone()
-    ? 'Tap <b>Save protected backup</b> and choose a password. When the list of apps appears, pick <b>OneDrive</b>. ' +
+    ? 'Tap <b>Save backup to OneDrive</b>, then pick <b>OneDrive</b> from the list of apps that appears. ' +
       '(If OneDrive isn\'t in the list, install the OneDrive app on your phone.)'
-    : 'Tap <b>Save protected backup</b> and choose a password. When asked where to save it, pick your <b>OneDrive</b> folder.';
+    : 'Tap <b>Save backup to OneDrive</b>, then pick your <b>OneDrive</b> folder when asked where to save it.';
   view.innerHTML = `
     ${installSlot('settings')}
     <div class="card backup-card">
-      <h2>🔒 Backup</h2>
-      <p>Save a password-protected copy of your records to <b>OneDrive</b>. Your records stay safe if you lose your phone, and you can open them on another phone or your computer.</p>
+      <h2>☁️ Backup</h2>
+      <p>Save a copy of your records to <b>OneDrive</b>. Your records stay safe if you lose your phone, and you can open them on another phone or your computer.</p>
       <p class="muted">Last backup: <b>${last ? esc(fmtDate(last)) : 'never'}</b> · ${n} record${n === 1 ? '' : 's'}</p>
-      <div class="actions"><button class="btn primary wide" id="saveProt" type="button">🔒 Save protected backup</button></div>
+      <div class="actions"><button class="btn primary wide" id="saveCloud" type="button">☁️ Save backup to OneDrive</button></div>
       <div class="actions"><button class="btn wide" id="imp" type="button">📂 Load a backup…</button></div>
       ${hasPrev ? '<div class="actions"><button class="btn wide" id="undo" type="button">↩️ Undo last load (restore what was here before)</button></div>' : ''}
       <p class="small muted">${how}</p>
       <p class="small muted">To load it, tap <b>Load a backup</b> and pick the file from OneDrive. The same button also loads the <b>.txt</b> file from your old app.</p>
+      <p class="small muted">The backup file contains your health records and isn't locked, so keep it in your own OneDrive and only share it with people you trust.</p>
     </div>
     <div class="card">
       <h2>Other ways to save a copy</h2>
-      <p class="muted">These copies are <b>not</b> password-protected: anyone who gets the file can read your records.</p>
-      <div class="actions"><button class="btn wide" id="bk" type="button">💾 Save unprotected backup to ${here}</button></div>
+      <div class="actions"><button class="btn wide" id="bk" type="button">💾 Save backup to ${here}</button></div>
       <div class="actions"><button class="btn wide" id="share" type="button">📤 Send a readable copy (email…)</button></div>
-      <p class="small muted">"Save unprotected backup" puts a file in your <b>Downloads</b> folder. "Send a readable copy" lets you email the records to yourself as a text file. Either one can be loaded back in.</p>
+      <p class="small muted">"Save backup to ${here}" puts a file in your <b>Downloads</b> folder. "Send a readable copy" lets you email the records to yourself as a text file. Either one can be loaded back in.</p>
     </div>
     <div class="card">
       <h2>Phone storage</h2>
@@ -1418,7 +1359,7 @@ async function renderSettings() {
     </div>
     <p class="small muted" style="text-align:center">My Medical ${APP_VERSION} · Works offline · Your data never leaves ${here} unless you save or send a copy.</p>`;
 
-  $('#saveProt').onclick = () => saveProtectedBackup();
+  $('#saveCloud').onclick = () => saveBackup();
 
   $('#bk').onclick = () => {
     downloadFile(`my-medical-backup-${stamp()}.json`, JSON.stringify(db, null, 1), 'application/json');
