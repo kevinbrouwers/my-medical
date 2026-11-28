@@ -6,7 +6,7 @@
  * phone's share menu).
  */
 
-const APP_VERSION = '1.4.4';
+const APP_VERSION = '1.4.6';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -772,7 +772,7 @@ function renderHome() {
     ${installSlot('home')}
     <input id="q" type="search" placeholder="Search all records…" value="${esc(homeQuery)}" aria-label="Search all records">
     <div id="homeBody"></div>
-    <a class="card big-link" href="#/settings"><span class="ico">⚙️</span> Backup &amp; Settings</a>
+    <a class="card big-link settings-link" href="#/settings"><span class="ico">⚙️</span> Backup &amp; Settings</a>
     <a class="card big-link share-link" href="#/share"><span class="ico">📤</span> Share with a doctor</a>`;
   const drawBody = () => {
     const q = homeQuery.trim();

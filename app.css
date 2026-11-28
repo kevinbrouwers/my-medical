@@ -12,7 +12,7 @@
   --warn-bg: #fff4e5;
   --warn-ink: #7a4300;
   --share-bg: #2f5fb3;
-  --share-ink: #ffffff;
+  --settings-bg: #c2410c;  /* orange, dark enough for white text */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,8 +28,6 @@
     --danger-soft: #3a1c19;
     --warn-bg: #3a2a10;
     --warn-ink: #ffd08f;
-    --share-bg: #5b8de0;
-    --share-ink: #06142e;
   }
 }
 
@@ -74,8 +72,11 @@ a.card:active, .item:active, .sec:active { background: var(--accent-soft); }
 .big-link { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 600; }
 .big-link .ico { font-size: 26px; }
 .emergency-link { border-color: var(--danger); color: var(--danger); }
-.share-link { background: var(--share-bg); border-color: var(--share-bg); color: var(--share-ink); min-height: 64px; }
+/* Coloured home-screen buttons: white text on purpose, in light and dark mode. */
+.share-link { background: var(--share-bg); border-color: var(--share-bg); color: #fff; min-height: 64px; }
 a.share-link:active { background: var(--share-bg); filter: brightness(.9); }
+.settings-link { background: var(--settings-bg); border-color: var(--settings-bg); color: #fff; min-height: 64px; }
+a.settings-link:active { background: var(--settings-bg); filter: brightness(.9); }
 
 .banner { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
 .banner a { color: inherit; font-weight: 700; }
