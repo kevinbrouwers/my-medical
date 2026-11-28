@@ -6,7 +6,7 @@
  * phone's share menu), normally password-encrypted on the device first.
  */
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
