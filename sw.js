@@ -1,5 +1,5 @@
 /* Offline support. Bump VERSION whenever any app file changes so phones pick up the update. */
-const VERSION = 'health-records-v1';
+const VERSION = 'my-medical-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const ASSETS = [
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {

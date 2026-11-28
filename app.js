@@ -1,13 +1,13 @@
 'use strict';
 /*
- * Health Records: offline personal medical records.
+ * My Medical: offline personal medical records.
  * All data is stored only in this browser on this device (localStorage).
  * Nothing is ever sent over the network.
  */
 
 const APP_VERSION = '1.0.0';
-const STORE_KEY = 'healthRecords.v1';
-const PREV_KEY = 'healthRecords.v1.beforeImport';
+const STORE_KEY = 'myMedical.v1';
+const PREV_KEY = 'myMedical.v1.beforeImport';
 
 /* ---------- Schema ---------- */
 
@@ -126,7 +126,7 @@ function orderedKeys(fields, data) {
 function emptyDb() {
   const sections = {};
   SECTIONS.forEach((s) => { sections[s.id] = []; });
-  return { app: 'health-records', version: 1, profile: {}, sections, meta: { created: Date.now() } };
+  return { app: 'my-medical', version: 1, profile: {}, sections, meta: { created: Date.now() } };
 }
 
 function normalize(o) {
@@ -177,19 +177,75 @@ function saveDb() {
 
 const findRecord = (sid, rid) => (db.sections[sid] || []).find((r) => r.id === rid);
 
+/* Sorting. The user's choice per section is kept on this device only (not part of backups). */
+
+const SORT_KEY = 'myMedical.v1.sort';
+const ADDED = '__added';  // pseudo-field: the order entries were added in
+let sortPrefs = {};
+try { sortPrefs = JSON.parse(localStorage.getItem(SORT_KEY)) || {}; } catch (e) { sortPrefs = {}; }
+
+function defaultSort(s) {
+  if (s.sort === 'alpha') return { field: s.title, dir: 'asc' };
+  if (s.sort === 'none') return { field: ADDED, dir: 'asc' };
+  return { field: s.sort, dir: 'desc' };
+}
+
+/** Every field that can be sorted on: schema fields plus any extra field some record carries. */
+function sortableFields(s) {
+  const extras = new Set();
+  for (const r of db.sections[s.id]) for (const k of Object.keys(r.data)) if (!s.fields.includes(k)) extras.add(k);
+  return s.fields.concat([...extras]);
+}
+
+function getSort(s) {
+  const p = sortPrefs[s.id];
+  if (p && (p.field === ADDED || sortableFields(s).includes(p.field)) && (p.dir === 'asc' || p.dir === 'desc')) return p;
+  return defaultSort(s);
+}
+
+function setSort(s, pref) {
+  const d = defaultSort(s);
+  if (pref.field === d.field && pref.dir === d.dir) delete sortPrefs[s.id];
+  else sortPrefs[s.id] = pref;
+  try { localStorage.setItem(SORT_KEY, JSON.stringify(sortPrefs)); } catch (e) { /* not fatal */ }
+}
+
+const dirLabel = (field, dir) => field === ADDED
+  ? (dir === 'asc' ? 'Oldest added first' : 'Newest added first')
+  : DATE_KEYS.has(field) ? (dir === 'asc' ? 'Oldest first' : 'Newest first')
+    : (dir === 'asc' ? 'A → Z' : 'Z → A');
+
+/** Fields that hold a physician's name. "Doctor Smith" in these is shown as "Dr. Smith" (the saved text is unchanged). */
+const PHYSICIAN_KEYS = new Set(['Doctor', 'Prescribing Physician', 'Attending Physician', 'Administered By']);
+const isPhysicianField = (s, k) => PHYSICIAN_KEYS.has(k) || (s && s.id === 'physicians' && k === 'Name');
+const showVal = (s, k, v) => isPhysicianField(s, k)
+  ? String(v ?? '').replace(/^[ \t]*(doctor|dr)\b\.?[ \t]*(?=\S)/gim, 'Dr. ')
+  : v;
+
+/** Text used for sorting: a leading "Doctor" / "Dr." is ignored, so "Doctor Smith" sorts under S. */
+const sortText = (v) => v.replace(/^(doctor|dr)\b\.?\s*/i, '').trim() || v;
+
 function sortedRecords(s) {
+  const { field, dir } = getSort(s);
   const arr = db.sections[s.id].map((r, i) => ({ r, i }));
-  if (s.sort === 'alpha') {
-    arr.sort((a, b) => firstLine(a.r.data[s.title]).localeCompare(firstLine(b.r.data[s.title]), undefined, { sensitivity: 'base' }) || a.i - b.i);
-  } else if (s.sort !== 'none') {
-    arr.sort((a, b) => {
-      const x = parseDate(a.r.data[s.sort]), y = parseDate(b.r.data[s.sort]);
-      if (x == null && y == null) return a.i - b.i;
-      if (x == null) return 1;
-      if (y == null) return -1;
-      return y - x || a.i - b.i;
-    });
+  const sign = dir === 'desc' ? -1 : 1;
+  if (field === ADDED) {
+    arr.sort((a, b) => sign * (a.i - b.i));
+    return arr.map((o) => o.r);
   }
+  const isDate = DATE_KEYS.has(field);
+  const text = (o) => sortText(firstLine(o.r.data[field]));
+  arr.sort((a, b) => {
+    const ta = text(a), tb = text(b);
+    // Blank values always go to the bottom, whichever direction is chosen.
+    if (!ta || !tb) return (!ta - !tb) || a.i - b.i;
+    if (isDate) {
+      const x = parseDate(ta), y = parseDate(tb);
+      if (x != null && y != null) return sign * (x - y) || a.i - b.i;
+      if (x != null || y != null) return x != null ? -1 : 1; // unreadable dates after real ones
+    }
+    return sign * ta.localeCompare(tb, undefined, { sensitivity: 'base', numeric: true }) || a.i - b.i;
+  });
   return arr.map((o) => o.r);
 }
 
@@ -400,7 +456,7 @@ function toast(msg, actionLabel, action) {
 function setBar(title, showBack = true) {
   $('#title').textContent = title;
   $('#backBtn').hidden = !showBack;
-  document.title = showBack ? `${title} – Health Records` : 'Health Records';
+  document.title = showBack ? `${title} – My Medical` : 'My Medical';
 }
 
 function linkify(k, v) {
@@ -414,9 +470,14 @@ function linkify(k, v) {
 
 const fieldView = (k, v) => `<div class="fv"><div class="fk">${esc(k)}</div><div class="fval">${linkify(k, v)}</div></div>`;
 
-function itemHtml(s, r, showSection = false) {
-  const title = firstLine(r.data[s.title]) || '(no name)';
-  const sub = s.sub.map((k) => firstLine(r.data[k])).filter(Boolean).join(' · ');
+function itemHtml(s, r, showSection = false, sortField = null) {
+  const title = firstLine(showVal(s, s.title, r.data[s.title])) || '(no name)';
+  let sub = s.sub.map((k) => firstLine(showVal(s, k, r.data[k]))).filter(Boolean).join(' · ');
+  // When sorted by a field the list doesn't normally show, show it so the order makes sense.
+  if (sortField && sortField !== ADDED && sortField !== s.title && !s.sub.includes(sortField)) {
+    const v = firstLine(showVal(s, sortField, r.data[sortField]));
+    sub = `${sortField}: ${v || '—'}` + (sub ? ' · ' + sub : '');
+  }
   return `<a class="item" href="#/s/${s.id}/${esc(r.id)}">` +
     (showSection ? `<div class="item-sec">${esc(s.header)}</div>` : '') +
     `<div class="item-title">${esc(title)}</div>` +
@@ -547,7 +608,7 @@ function backupBanner() {
 }
 
 function renderWelcome() {
-  setBar('Health Records', false);
+  setBar('My Medical', false);
   view.innerHTML = `
     <div class="card">
       <h2>Welcome</h2>
@@ -562,7 +623,7 @@ function renderWelcome() {
 
 function renderHome() {
   if (!hasData(db) && !db.meta.started) return renderWelcome();
-  setBar('Health Records', false);
+  setBar('My Medical', false);
   const gi = db.profile['General Information'] || {};
   const vit = db.profile['Vitals'] || {};
   const age = ageFrom(vit['Date of Birth']);
@@ -601,15 +662,39 @@ function renderSection(s) {
   setBar(s.header);
   view.innerHTML = `
     <input id="sq" type="search" placeholder="Search ${esc(s.header.toLowerCase())}…" value="${esc(sectionQueries[s.id] || '')}" aria-label="Search">
+    <div class="sort-row">
+      <label for="sortBy">Sort by</label>
+      <select id="sortBy">
+        ${sortableFields(s).map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}
+        <option value="${ADDED}">Order added</option>
+      </select>
+      <button class="btn" id="sortDir" type="button"></button>
+    </div>
     <div id="list" class="list"></div>
     <a class="fab" href="#/s/${s.id}/new" aria-label="Add new">+</a>`;
+  const sel = $('#sortBy'), dirBtn = $('#sortDir');
   const draw = () => {
     const q = sectionQueries[s.id] || '';
+    const cur = getSort(s);
+    sel.value = cur.field;
+    dirBtn.textContent = dirLabel(cur.field, cur.dir);
+    dirBtn.setAttribute('aria-label', `Sort direction: ${dirLabel(cur.field, cur.dir)}. Tap to reverse.`);
     const recs = sortedRecords(s).filter((r) => matches(r.data, q));
-    $('#list').innerHTML = recs.length ? recs.map((r) => itemHtml(s, r)).join('')
+    $('#list').innerHTML = recs.length ? recs.map((r) => itemHtml(s, r, false, cur.field)).join('')
       : `<p class="empty">${q ? 'Nothing matches that search.' : 'Nothing here yet.<br>Tap + to add one.'}</p>`;
   };
   $('#sq').addEventListener('input', (e) => { sectionQueries[s.id] = e.target.value; draw(); });
+  sel.addEventListener('change', () => {
+    const field = sel.value;
+    // Dates start newest-first; everything else starts A → Z.
+    setSort(s, { field, dir: DATE_KEYS.has(field) ? 'desc' : 'asc' });
+    draw();
+  });
+  dirBtn.addEventListener('click', () => {
+    const cur = getSort(s);
+    setSort(s, { field: cur.field, dir: cur.dir === 'asc' ? 'desc' : 'asc' });
+    draw();
+  });
   draw();
 }
 
@@ -622,8 +707,8 @@ function renderRecord(s, r) {
   if (s.id === 'pastMeds') move = '<button class="btn" id="move" type="button">Move to Current Medications</button>';
   view.innerHTML = `
     <div class="card">
-      <h2>${esc(firstLine(titleVal) || '(no name)')}</h2>
-      ${keys.map((k) => fieldView(k, r.data[k])).join('') || '<p class="muted">No details yet.</p>'}
+      <h2>${esc(firstLine(showVal(s, s.title, titleVal)) || '(no name)')}</h2>
+      ${keys.map((k) => fieldView(k, showVal(s, k, r.data[k]))).join('') || '<p class="muted">No details yet.</p>'}
     </div>
     <div class="actions">
       <a class="btn primary" href="#/s/${s.id}/${esc(r.id)}/edit">✏️ Edit</a>
@@ -820,16 +905,16 @@ async function renderSettings() {
       <p class="muted">Removes all records from this phone. Save a backup first.</p>
       <div class="actions"><button class="btn danger wide" id="erase" type="button">Erase all records</button></div>
     </div>
-    <p class="small muted" style="text-align:center">Health Records ${APP_VERSION} · Works offline · Your data never leaves this phone unless you send it.</p>`;
+    <p class="small muted" style="text-align:center">My Medical ${APP_VERSION} · Works offline · Your data never leaves this phone unless you send it.</p>`;
 
   $('#bk').onclick = () => {
-    downloadFile(`health-records-backup-${stamp()}.json`, JSON.stringify(db, null, 1), 'application/json');
+    downloadFile(`my-medical-backup-${stamp()}.json`, JSON.stringify(db, null, 1), 'application/json');
     markBackedUp();
     toast('Backup saved to Downloads');
     setTimeout(() => { if (location.hash === '#/settings') renderSettings(); }, 400);
   };
   $('#share').onclick = async () => {
-    const name = `health-records-${stamp()}.txt`;
+    const name = `my-medical-${stamp()}.txt`;
     const text = toText(db);
     const shared = await shareTextFile(name, text);
     if (!shared) { downloadFile(name, text, 'text/plain'); toast('Saved to Downloads'); }

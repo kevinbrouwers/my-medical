@@ -93,6 +93,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .sec-name { flex: 1; font-weight: 600; }
 .sec-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 
+.sort-row { display: flex; align-items: center; gap: 8px; margin: -4px 0 14px; }
+.sort-row label { font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.sort-row select { flex: 1; min-width: 0; padding: 10px; min-height: 50px; }
+.sort-row .btn { padding: 0 14px; white-space: nowrap; font-size: 16px; }
+
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item {
   display: block; padding: 13px 16px; background: var(--card);

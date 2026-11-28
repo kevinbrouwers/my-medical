@@ -1,6 +1,6 @@
 {
-  "name": "Health Records",
-  "short_name": "Health",
+  "name": "My Medical",
+  "short_name": "My Medical",
   "description": "Personal health records that stay on your phone and work offline.",
   "start_url": "./",
   "scope": "./",
