@@ -6,7 +6,7 @@
  * phone's share menu).
  */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -526,13 +526,12 @@ const hereName = () => (isPhone() ? 'this phone' : 'this computer');
 async function placeBackup(text, base) {
   try {
     if (isPhone()) {
-      // Not every phone accepts .json files in the share menu; the app reads a .txt copy just as well.
-      for (const [ext, type] of [['json', 'application/json'], ['txt', 'text/plain']]) {
-        const file = new File([text], `${base}.${ext}`, { type });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: 'My Medical backup' });
-          return { how: 'done' };
-        }
+      // Shared as .txt: phones refuse to share .json files (NotAllowedError), sometimes even after canShare said yes,
+      // and a refused share can't be retried within the same tap. The app reads the .txt backup just the same.
+      const file = new File([text], `${base}.txt`, { type: 'text/plain' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'My Medical backup' });
+        return { how: 'done' };
       }
     } else if (window.showSaveFilePicker) {
       const h = await window.showSaveFilePicker({ suggestedName: `${base}.json`,
