@@ -6,7 +6,7 @@
  * phone's share menu), normally password-encrypted on the device first.
  */
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -544,7 +544,11 @@ function askPassword({ title, intro = '', twice = false, error = '' }) {
 const isPhone = () => browserKind() !== 'desktop';
 const hereName = () => (isPhone() ? 'this phone' : 'this computer');
 
-/** Puts the backup text somewhere. Returns 'done', 'cancel', 'blocked' (needs a fresh tap) or 'none' (not possible here). */
+/**
+ * Puts the backup text somewhere. Resolves to { how, why }: how is 'done', 'cancel', 'blocked' (the browser wants a
+ * fresh tap first) or 'none' (not possible here); why is the browser's error name, if any.
+ * The share / save box is opened before the first await, so it still counts as part of the user's tap.
+ */
 async function placeBackup(text, base) {
   try {
     if (isPhone()) {
@@ -553,7 +557,7 @@ async function placeBackup(text, base) {
         const file = new File([text], `${base}.${ext}`, { type });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: 'My Medical backup' });
-          return 'done';
+          return { how: 'done' };
         }
       }
     } else if (window.showSaveFilePicker) {
@@ -562,14 +566,34 @@ async function placeBackup(text, base) {
       const w = await h.createWritable();
       await w.write(text);
       await w.close();
-      return 'done';
+      return { how: 'done' };
     }
   } catch (e) {
-    if (e.name === 'AbortError') return 'cancel';
-    if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return 'blocked';
     console.warn('Saving the backup failed', e);
+    if (e.name === 'AbortError') return { how: 'cancel', why: e.name };
+    if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return { how: 'blocked', why: e.name };
+    return { how: 'none', why: e.name };
   }
-  return 'none';
+  return { how: 'none' };
+}
+
+/** "Your backup is ready" box with a big button: its tap is fresh, so the browser lets the share list open. */
+function readyDialog(text, base) {
+  return new Promise((resolve) => {
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `
+      <div class="modal card" role="dialog" aria-label="Your backup is ready">
+        <h2>Your backup is ready</h2>
+        <p>${isPhone() ? 'Tap the button below, then pick <b>OneDrive</b> from the list of apps.' : 'Tap the button below, then pick your <b>OneDrive</b> folder.'}</p>
+        <div class="actions"><button class="btn primary wide" id="rdSave" type="button">☁️ Save backup…</button></div>
+        <div class="actions"><button class="btn wide" id="rdCancel" type="button">Cancel</button></div>
+      </div>`;
+    document.body.appendChild(back);
+    const done = (r) => { back.remove(); resolve(r); };
+    $('#rdCancel', back).onclick = () => done({ how: 'cancel' });
+    $('#rdSave', back).onclick = async () => done(await placeBackup(text, base));
+  });
 }
 
 async function saveProtectedBackup() {
@@ -582,16 +606,25 @@ async function saveProtectedBackup() {
   if (pw == null) return;
   toast('Locking your backup…');
   const text = await encryptBackup(db, pw);
+  $('#toast').classList.remove('show');
   const base = `my-medical-backup-${stamp()}-protected`;
-  const finish = (how) => {
-    if (how === 'cancel') { toast('The backup was not saved.'); return; }
-    if (how === 'blocked') { toast('Your backup is ready.', 'Save it', async () => finish(await placeBackup(text, base))); return; }
-    if (how === 'none') { downloadFile(`${base}.json`, text, 'application/json'); toast('Backup saved to Downloads'); }
-    else toast('Backup saved');
-    markBackedUp();
-    if (location.hash === '#/settings') renderSettings();
-  };
-  finish(await placeBackup(text, base));
+
+  // Locking takes a moment, so the browser may no longer count the OK tap; then ask for one more tap.
+  let r = await placeBackup(text, base);
+  if (r.how === 'blocked') r = await readyDialog(text, base);
+  if (r.how === 'cancel') { toast('The backup was not saved.'); return; }
+  if (r.how === 'done') {
+    toast('Backup saved');
+  } else {
+    // The share list or save box couldn't open: save to Downloads so the backup is never lost.
+    downloadFile(`${base}.json`, text, 'application/json');
+    alert(`The ${isPhone() ? 'list of apps' : 'save box'} couldn't open, so the protected backup was saved to your Downloads folder instead.\n\n` +
+      (isPhone() ? 'To put it in OneDrive: open the OneDrive app, tap +, choose Upload, and pick the backup file from Downloads.'
+        : 'To put it in OneDrive, move the file from Downloads into your OneDrive folder.') +
+      (r.why ? `\n\n(Details: ${r.why})` : ''));
+  }
+  markBackedUp();
+  if (location.hash === '#/settings') renderSettings();
 }
 
 /* ---------- UI helpers ---------- */
