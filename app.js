@@ -530,7 +530,6 @@ function askPassword({ title, intro = '', twice = false, error = '' }) {
       e.preventDefault();
       const v = p1.value;
       if (!v) { err.textContent = 'Please type your password.'; p1.focus(); return; }
-      if (twice && v.length < 8) { err.textContent = 'Please use at least 8 characters.'; p1.focus(); return; }
       if (twice && v !== p2.value) { err.textContent = "The two passwords don't match. Please type the second one again."; p2.value = ''; p2.focus(); return; }
       done(v);
     };
