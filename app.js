@@ -6,7 +6,7 @@
  * phone's share menu).
  */
 
-const APP_VERSION = '1.4.2';
+const APP_VERSION = '1.4.4';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -773,7 +773,7 @@ function renderHome() {
     <input id="q" type="search" placeholder="Search all records…" value="${esc(homeQuery)}" aria-label="Search all records">
     <div id="homeBody"></div>
     <a class="card big-link" href="#/settings"><span class="ico">⚙️</span> Backup &amp; Settings</a>
-    <a class="quiet-link" href="#/share">📤 Share with a doctor</a>`;
+    <a class="card big-link share-link" href="#/share"><span class="ico">📤</span> Share with a doctor</a>`;
   const drawBody = () => {
     const q = homeQuery.trim();
     if (!q) {
@@ -1500,6 +1500,25 @@ window.addEventListener('appinstalled', () => {
   toast('Installed! You can now open My Medical from your home screen.');
 });
 
+/** A big box in the middle of the screen when a new version has been downloaded. */
+function showUpdatePopup() {
+  if ($('#updatePopup')) return;
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.id = 'updatePopup';
+  back.innerHTML = `
+    <div class="modal card update-popup" role="dialog" aria-label="New version ready">
+      <div class="update-ico" aria-hidden="true">✨</div>
+      <h2>A new version of My Medical is ready</h2>
+      <p>Tap <b>Reload</b> to start using it. Your records stay as they are.</p>
+      <div class="actions"><button class="btn primary wide" id="updReload" type="button">🔄 Reload now</button></div>
+      <div class="actions"><button class="btn wide" id="updLater" type="button">Later</button></div>
+    </div>`;
+  document.body.appendChild(back);
+  $('#updReload', back).onclick = () => location.reload();
+  $('#updLater', back).onclick = () => back.remove();
+}
+
 /* ---------- Start ---------- */
 
 if (!history.state || typeof history.state.d !== 'number') history.replaceState({ d: 0 }, '');
@@ -1510,7 +1529,7 @@ render();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   let hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) toast('The app was updated.', 'Reload', () => location.reload());
+    if (hadController) showUpdatePopup();
     hadController = true;
   });
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e)));

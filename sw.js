@@ -1,5 +1,5 @@
 /* Offline support. Bump VERSION whenever any app file changes so phones pick up the update. */
-const VERSION = 'my-medical-v16';
+const VERSION = 'my-medical-v18';
 const ASSETS = [
   './',
   './index.html',

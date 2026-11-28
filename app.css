@@ -11,6 +11,8 @@
   --danger-soft: #fdecea;
   --warn-bg: #fff4e5;
   --warn-ink: #7a4300;
+  --share-bg: #2f5fb3;
+  --share-ink: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,6 +28,8 @@
     --danger-soft: #3a1c19;
     --warn-bg: #3a2a10;
     --warn-ink: #ffd08f;
+    --share-bg: #5b8de0;
+    --share-ink: #06142e;
   }
 }
 
@@ -70,6 +74,8 @@ a.card:active, .item:active, .sec:active { background: var(--accent-soft); }
 .big-link { display: flex; align-items: center; gap: 12px; font-size: 19px; font-weight: 600; }
 .big-link .ico { font-size: 26px; }
 .emergency-link { border-color: var(--danger); color: var(--danger); }
+.share-link { background: var(--share-bg); border-color: var(--share-bg); color: var(--share-ink); min-height: 64px; }
+a.share-link:active { background: var(--share-bg); filter: brightness(.9); }
 
 .banner { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
 .banner a { color: inherit; font-weight: 700; }
@@ -194,6 +200,11 @@ button.quiet-link { width: 100%; background: none; border: 0; font-family: inher
 .modal .pw-show { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 6px 0 0; font-size: 16px; font-weight: 400; color: var(--ink); cursor: pointer; }
 .pw-show input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .modal-err { color: var(--danger); font-weight: 600; }
+.update-popup { text-align: center; padding: 24px 20px 12px; border: 2px solid var(--accent); }
+.update-popup h2 { font-size: 24px; }
+.update-popup p { font-size: 19px; }
+.update-ico { font-size: 44px; line-height: 1; margin-bottom: 10px; }
+.update-popup .btn { min-height: 60px; font-size: 20px; }
 .modal-err:empty { display: none; }
 
 .muted { color: var(--muted); }
