@@ -1,5 +1,5 @@
 /* Offline support. Bump VERSION whenever any app file changes so phones pick up the update. */
-const VERSION = 'my-medical-v15';
+const VERSION = 'my-medical-v16';
 const ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,9 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)));
+  // cache: 'reload' skips the browser's HTTP cache (GitHub Pages lets files be cached for 10 minutes), so a new
+  // version never stores the previous version's files.
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
   self.skipWaiting();
 });
 

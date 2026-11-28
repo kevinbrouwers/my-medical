@@ -6,7 +6,7 @@
  * phone's share menu).
  */
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.4.2';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -1514,6 +1514,12 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     hadController = true;
   });
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e)));
+  // An installed app reopened from "recent apps" doesn't reload, so the browser wouldn't look for a new version: ask it to.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+    }
+  });
 }
 
 // Other open copies of the app (e.g. a second tab) stay in sync.
