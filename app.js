@@ -6,7 +6,7 @@
  * phone's share menu).
  */
 
-const APP_VERSION = '1.4.6';
+const APP_VERSION = '1.4.7';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
