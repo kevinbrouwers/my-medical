@@ -2,11 +2,11 @@
 /*
  * My Medical: offline personal medical records.
  * All data is stored only in this browser on this device (localStorage).
- * Nothing is ever sent over the network. Backups are files the user saves (e.g. to OneDrive through the
- * phone's share menu).
+ * Nothing is ever sent over the network. Copies leave the device only when the user emails them
+ * (Export Medical Data, through the phone's share menu).
  */
 
-const APP_VERSION = '1.4.8';
+const APP_VERSION = '1.5.0';
 const STORE_KEY = 'myMedical.v1';
 const PREV_KEY = 'myMedical.v1.beforeImport';
 
@@ -169,7 +169,7 @@ function saveDb() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(db));
   } catch (e) {
-    alert('Could not save your changes. The phone may be out of storage.\n\nPlease make a backup now (Backup & Settings).\n\n' + e.message);
+    alert('Could not save your changes. The phone may be out of storage.\n\nPlease send yourself a copy now (Export Medical Data).\n\n' + e.message);
     return false;
   }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -373,8 +373,6 @@ function downloadFile(name, text, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
 
-const shareTextFile = (name, text) => shareFile(new File([text], name, { type: 'text/plain' }), name);
-
 /** Opens the phone's share sheet (email, Drive…) with the file attached. Returns false if the phone can't. */
 async function shareFile(file, title, text) {
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -386,11 +384,6 @@ async function shareFile(file, title, text) {
     }
   }
   return false;
-}
-
-function markBackedUp() {
-  db.meta.lastBackup = Date.now();
-  saveDb();
 }
 
 async function importFile(file) {
@@ -423,14 +416,13 @@ async function importText(text, note = '') {
   if (hasProfile(incoming)) lines.unshift('• Profile');
   const replacing = hasData(db);
   const ok = confirm((note ? note + '\n\n' : '') + `Found ${n} records:\n\n${lines.join('\n')}\n\n` +
-    (replacing ? 'This will REPLACE everything currently in the app. (You can undo this afterwards in Backup & Settings.)\n\n' : '') +
+    (replacing ? 'This will REPLACE everything currently in the app. (You can undo this afterwards in Export Medical Data, then More options.)\n\n' : '') +
     'Continue?');
   if (!ok) return;
   if (replacing) {
     try { localStorage.setItem(PREV_KEY, JSON.stringify(db)); } catch (e) { /* not fatal */ }
   }
   incoming.meta.importedAt = Date.now();
-  if (db.meta.lastBackup) incoming.meta.lastBackup = db.meta.lastBackup;
   db = incoming;
   if (saveDb()) {
     toast(`Imported ${n} records`);
@@ -514,58 +506,7 @@ function askPassword({ title, intro = '', error = '' }) {
   });
 }
 
-/* ---------- Saving a backup (to OneDrive) ---------- */
-// Phones: the share menu opens straight away, so the user can pick OneDrive (or Google Drive, email…).
-// Computers (Chrome/Edge): a "Save as" box, where the OneDrive folder can be chosen. Otherwise: Downloads.
-// The share menu / save box must open right inside the tap, so nothing slow may happen before it.
-
-const isPhone = () => browserKind() !== 'desktop';
-const hereName = () => (isPhone() ? 'this phone' : 'this computer');
-
-/** Resolves to { how, why }: how is 'done', 'cancel' or 'none' (couldn't open); why is the browser's error name. */
-async function placeBackup(text, base) {
-  try {
-    if (isPhone()) {
-      // Shared as .txt: phones refuse to share .json files (NotAllowedError), sometimes even after canShare said yes,
-      // and a refused share can't be retried within the same tap. The app reads the .txt backup just the same.
-      const file = new File([text], `${base}.txt`, { type: 'text/plain' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'My Medical backup' });
-        return { how: 'done' };
-      }
-    } else if (window.showSaveFilePicker) {
-      const h = await window.showSaveFilePicker({ suggestedName: `${base}.json`,
-        types: [{ description: 'My Medical backup', accept: { 'application/json': ['.json'] } }] });
-      const w = await h.createWritable();
-      await w.write(text);
-      await w.close();
-      return { how: 'done' };
-    }
-  } catch (e) {
-    console.warn('Saving the backup failed', e);
-    return { how: e.name === 'AbortError' ? 'cancel' : 'none', why: e.name };
-  }
-  return { how: 'none' };
-}
-
-async function saveBackup() {
-  const text = JSON.stringify(db, null, 1);
-  const base = `my-medical-backup-${stamp()}`;
-  const r = await placeBackup(text, base);
-  if (r.how === 'cancel') { toast('The backup was not saved.'); return; }
-  if (r.how === 'done') {
-    toast('Backup saved');
-  } else {
-    // The share list or save box couldn't open: save to Downloads so the backup is never lost.
-    downloadFile(`${base}.json`, text, 'application/json');
-    alert(`The ${isPhone() ? 'list of apps' : 'save box'} couldn't open, so the backup was saved to your Downloads folder instead.\n\n` +
-      (isPhone() ? 'To put it in OneDrive: open the OneDrive app, tap +, choose Upload, and pick the backup file from Downloads.'
-        : 'To put it in OneDrive, move the file from Downloads into your OneDrive folder.') +
-      (r.why ? `\n\n(Details: ${r.why})` : ''));
-  }
-  markBackedUp();
-  if (location.hash === '#/settings') renderSettings();
-}
+const hereName = () => (browserKind() !== 'desktop' ? 'this phone' : 'this computer');
 
 /* ---------- UI helpers ---------- */
 
@@ -727,15 +668,6 @@ function render() {
   }
 }
 
-function backupBanner() {
-  if (!hasData(db)) return '';
-  const last = db.meta.lastBackup;
-  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
-  if (days !== null && days < 30) return '';
-  const msg = days === null ? "You haven't saved a backup yet." : `Your last backup was ${days} days ago.`;
-  return `<div class="banner">${msg} <a href="#/settings">Save a backup</a> so your records are safe if you lose or change phones.</div>`;
-}
-
 function renderWelcome() {
   setBar('My Medical', false);
   view.innerHTML = `
@@ -743,8 +675,8 @@ function renderWelcome() {
     <div class="card">
       <h2>Welcome</h2>
       <p>Your health records are stored <b>only on this phone</b> and work without the internet.</p>
-      <p>To start, load your records: a backup saved from this app (for example from your <b>OneDrive</b>), or the <b>.txt</b> file from your old app.</p>
-      <div class="actions"><button class="btn primary wide" id="imp" type="button">📂 Load my backup or records file</button></div>
+      <p>To start, load your records: a backup saved from an earlier version of this app, or the <b>.txt</b> file from your old app.</p>
+      <div class="actions"><button class="btn primary wide" id="imp" type="button">📂 Load my records file</button></div>
       <div class="actions"><button class="btn wide" id="blank" type="button">Start with an empty record book</button></div>
     </div>`;
   wireInstallCard();
@@ -768,12 +700,10 @@ function renderHome() {
       <div class="pc-meta">${esc(meta || 'Tap to add your details')}</div>
     </a>
     <a class="card big-link emergency-link" href="#/emergency"><span class="ico">🚑</span> Emergency Card</a>
-    ${backupBanner()}
     ${installSlot('home')}
     <input id="q" type="search" placeholder="Search all records…" value="${esc(homeQuery)}" aria-label="Search all records">
     <div id="homeBody"></div>
-    <a class="card big-link settings-link" href="#/settings"><span class="ico">⚙️</span> Backup &amp; Settings</a>
-    <a class="card big-link share-link" href="#/share"><span class="ico">📤</span> Share with a doctor</a>`;
+    <a class="card big-link share-link" href="#/share"><span class="ico">📤</span> Export Medical Data</a>`;
   const drawBody = () => {
     const q = homeQuery.trim();
     if (!q) {
@@ -1268,22 +1198,25 @@ function reportToPdf(rep) {
   return bytes;
 }
 
+const moreOptionsLink = '<a class="card big-link settings-link" href="#/settings"><span class="ico">⚙️</span> More options</a>' +
+  '<p class="small muted" style="text-align:center">Load a records file, erase, app version</p>';
+
 function renderShare() {
-  setBar('Share with a Doctor');
+  setBar('Export Medical Data');
   const parts = REPORT_PARTS.map((p) => ({ p, n: reportItems(p).length })).filter((o) => o.n);
   if (!parts.length) {
-    view.innerHTML = '<div class="card"><h2>Nothing to share yet</h2><p>Add some health records first, then come back here to make a report.</p></div>';
+    view.innerHTML = '<div class="card"><h2>Nothing to export yet</h2><p>Add some health records first, then come back here.</p></div>' + moreOptionsLink;
     return;
   }
   view.innerHTML = `
     <div class="card">
-      <h2>Share with a doctor</h2>
-      <p>Make a summary of your health records to email to a doctor, clinic or hospital.</p>
-      <div class="actions"><button class="btn primary wide" id="sendPdf" type="button">📄 Email as PDF</button></div>
-      <div class="actions"><button class="btn wide" id="sendTxt" type="button">📝 Email as editable text</button></div>
-      <p class="small muted">Your phone will ask which app to use: pick your email app and the report is attached, ready to address and send.
-        The <b>PDF</b> is neat and easy to read. The <b>text</b> version can be changed before sending.</p>
-      <p class="small muted">This report contains private health information. Only send it to people you trust.</p>
+      <h2>Export medical data</h2>
+      <p>Email your health records to yourself, a doctor, a clinic or a hospital.</p>
+      <div class="actions"><button class="btn primary wide" id="sendTxt" type="button">📝 Email the data text file</button></div>
+      <div class="actions"><button class="btn wide" id="sendPdf" type="button">📄 Email as a PDF report</button></div>
+      <p class="small muted">Your phone will ask which app to use: pick your email app and the file is attached, ready to address and send.
+        The <b>text file</b> can be changed before sending. The <b>PDF report</b> is neat and easy to read.</p>
+      <p class="small muted">This contains private health information. Only send it to people you trust.</p>
     </div>
     <div class="card">
       <h3>What to include</h3>
@@ -1291,7 +1224,8 @@ function renderShare() {
         <span class="check-name">${esc(p.header)}</span>${p.groups ? '' : `<span class="sec-count">${n}</span>`}</label>`).join('')}</div>
     </div>
     <h3 class="preview-title">Preview</h3>
-    <div class="card report" id="preview"></div>`;
+    <div class="card report" id="preview"></div>
+    ${moreOptionsLink}`;
 
   const included = () => new Set(parts.map((o) => o.p.id).filter((id) => !shareExcluded.has(id)));
   const draw = () => { $('#preview').innerHTML = reportToHtml(buildReport(included())); };
@@ -1319,33 +1253,16 @@ function renderShare() {
 }
 
 async function renderSettings() {
-  setBar('Backup & Settings');
-  const last = db.meta.lastBackup ? new Date(db.meta.lastBackup) : null;
+  setBar('More Options');
   const hasPrev = !!localStorage.getItem(PREV_KEY);
-  const n = countRecords(db);
   const here = hereName();
-  const how = isPhone()
-    ? 'Tap <b>Save backup to OneDrive</b>, then pick <b>OneDrive</b> from the list of apps that appears. ' +
-      '(If OneDrive isn\'t in the list, install the OneDrive app on your phone.)'
-    : 'Tap <b>Save backup to OneDrive</b>, then pick your <b>OneDrive</b> folder when asked where to save it.';
   view.innerHTML = `
     ${installSlot('settings')}
-    <div class="card backup-card">
-      <h2>☁️ Backup</h2>
-      <p>Save a copy of your records to <b>OneDrive</b>. Your records stay safe if you lose your phone, and you can open them on another phone or your computer.</p>
-      <p class="muted">Last backup: <b>${last ? esc(fmtDate(last)) : 'never'}</b> · ${n} record${n === 1 ? '' : 's'}</p>
-      <div class="actions"><button class="btn primary wide" id="saveCloud" type="button">☁️ Save backup to OneDrive</button></div>
-      <div class="actions"><button class="btn wide" id="imp" type="button">📂 Load a backup…</button></div>
-      ${hasPrev ? '<div class="actions"><button class="btn wide" id="undo" type="button">↩️ Undo last load (restore what was here before)</button></div>' : ''}
-      <p class="small muted">${how}</p>
-      <p class="small muted">To load it, tap <b>Load a backup</b> and pick the file from OneDrive. The same button also loads the <b>.txt</b> file from your old app.</p>
-      <p class="small muted">The backup file contains your health records and isn't locked, so keep it in your own OneDrive and only share it with people you trust.</p>
-    </div>
     <div class="card">
-      <h2>Other ways to save a copy</h2>
-      <div class="actions"><button class="btn wide" id="bk" type="button">💾 Save backup to ${here}</button></div>
-      <div class="actions"><button class="btn wide" id="share" type="button">📤 Send a readable copy (email…)</button></div>
-      <p class="small muted">"Save backup to ${here}" puts a file in your <b>Downloads</b> folder. "Send a readable copy" lets you email the records to yourself as a text file. Either one can be loaded back in.</p>
+      <h2>📂 Load records</h2>
+      <p>Load records from a file, such as a backup saved from an earlier version of this app or the <b>.txt</b> file from your old app.</p>
+      <div class="actions"><button class="btn wide" id="imp" type="button">📂 Load a file…</button></div>
+      ${hasPrev ? '<div class="actions"><button class="btn wide" id="undo" type="button">↩️ Undo last load (restore what was here before)</button></div>' : ''}
     </div>
     <div class="card">
       <h2>Phone storage</h2>
@@ -1353,27 +1270,11 @@ async function renderSettings() {
     </div>
     <div class="card">
       <h2>Erase</h2>
-      <p class="muted">Removes all records from ${here}. Save a backup first.</p>
+      <p class="muted">Removes all records from ${here}. This cannot be undone.</p>
       <div class="actions"><button class="btn danger wide" id="erase" type="button">Erase all records</button></div>
     </div>
-    <p class="small muted" style="text-align:center">My Medical ${APP_VERSION} · Works offline · Your data never leaves ${here} unless you save or send a copy.</p>`;
+    <p class="small muted" style="text-align:center">My Medical ${APP_VERSION} · Works offline · Your data never leaves ${here} unless you send a copy.</p>`;
 
-  $('#saveCloud').onclick = () => saveBackup();
-
-  $('#bk').onclick = () => {
-    downloadFile(`my-medical-backup-${stamp()}.json`, JSON.stringify(db, null, 1), 'application/json');
-    markBackedUp();
-    toast('Backup saved to Downloads');
-    setTimeout(() => { if (location.hash === '#/settings') renderSettings(); }, 400);
-  };
-  $('#share').onclick = async () => {
-    const name = `my-medical-${stamp()}.txt`;
-    const text = toText(db);
-    const shared = await shareTextFile(name, text);
-    if (!shared) { downloadFile(name, text, 'text/plain'); toast('Saved to Downloads'); }
-    markBackedUp();
-    if (location.hash === '#/settings') renderSettings();
-  };
   wireInstallCard();
   $('#imp').onclick = () => pickFile(importFile);
   if (hasPrev) {
@@ -1388,7 +1289,7 @@ async function renderSettings() {
   }
   $('#erase').onclick = () => {
     if (!confirm('Erase ALL health records from this phone?')) return;
-    if (!confirm('Are you sure? This cannot be undone unless you have a backup.')) return;
+    if (!confirm('Are you sure? This cannot be undone.')) return;
     db = emptyDb();
     localStorage.removeItem(PREV_KEY);
     saveDb();
@@ -1470,7 +1371,7 @@ function wireInstallCard() {
   if (later) later.onclick = () => {
     localStorage.setItem(INSTALL_LATER_KEY, String(Date.now()));
     refreshInstallCard();
-    toast('You can install it later from Backup & Settings.');
+    toast('You can install it later from Export Medical Data, then More options.');
   };
 }
 

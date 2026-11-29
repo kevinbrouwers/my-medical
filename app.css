@@ -78,8 +78,6 @@ a.share-link:active { background: var(--share-bg); filter: brightness(.9); }
 .settings-link { background: var(--settings-bg); border-color: #b9c1c4; color: #111; min-height: 64px; }
 a.settings-link:active { background: var(--settings-bg); filter: brightness(.9); }
 
-.banner { background: var(--warn-bg); color: var(--warn-ink); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
-.banner a { color: inherit; font-weight: 700; }
 
 input[type=search], input[type=text], input[type=tel], input[type=email], input[type=password], select, textarea {
   width: 100%; font: inherit; color: var(--ink); background: var(--card);
@@ -188,8 +186,6 @@ button.quiet-link { width: 100%; background: none; border: 0; font-family: inher
 .rp-sec .rp-item:not(:has(.rp-it)) .rp-f { padding-left: 0; }
 .rp-f b { color: var(--muted); font-weight: 600; }
 
-.backup-card { border-color: var(--accent); }
-.backup-card p { margin: 0 0 12px; }
 
 .modal-back {
   position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.5);
